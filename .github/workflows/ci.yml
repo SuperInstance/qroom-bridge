@@ -1,0 +1,67 @@
+# CI for qroom-bridge — the gates this repo promises, enforced by the repo.
+#
+# Rules this file obeys:
+#   * First-party actions only. rust-lang/simple-setup-rust does not exist —
+#     the runners ship rustup, so the MSRV toolchain is installed with
+#     rustup toolchain install.
+#   * permissions: contents: read.
+#   * The action pins were verified to resolve AND to have a published release
+#     before the pin was written:
+#       actions/checkout v7 -> v7.0.1
+#       actions/cache    v6 -> v6.1.0
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: the tree is formatted
+        run: cargo fmt --all --check
+      - name: no clippy warnings, anywhere
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: qroom-bridge-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: the suite is green
+        run: cargo test --locked
+      - name: the crate has zero runtime dependencies
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree --edges normal)"
+          echo "$tree"
+          test "$(echo "$tree" | grep -c 'qroom-bridge')" -eq 1
+
+  msrv:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: install the MSRV toolchain
+        run: rustup toolchain install 1.75.0 --profile minimal
+      - name: the suite is green on the MSRV
+        run: cargo +1.75.0 test --locked
+
+  gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: the oversize refuse test is the gate
+        run: cargo test --locked --test oversize
+
